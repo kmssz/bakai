@@ -1,0 +1,41 @@
+name: Compilar Bakai
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ALIAS: bakai
+      KEY_STORE_PASSWORD: ${{ secrets.SENHA }}
+      KEY_PASSWORD: ${{ secrets.SENHA }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+      - name: Criar chave (só na primeira vez)
+        run: |
+          [ -f chave.jks ] && exit 0
+          keytool -genkeypair -keystore chave.jks -alias "$ALIAS" -keyalg RSA \
+            -keysize 2048 -validity 10000 -dname "CN=Bakai" \
+            -storepass:env KEY_STORE_PASSWORD -keypass:env KEY_PASSWORD
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add chave.jks
+          git commit -m "Adiciona chave de assinatura"
+          git push
+      - name: Compilar e assinar
+        run: |
+          unzip -q bakai-filtros-codigo-fonte.zip -d "$RUNNER_TEMP/zip"
+          git clone --depth 1 https://github.com/keiyoushi/extensions-source "$RUNNER_TEMP/repo"
+          cp chave.jks "$RUNNER_TEMP/repo/signingkey.jks"
+          cd "$RUNNER_TEMP/repo"
+          cp "$RUNNER_TEMP/zip/bakai-filtros-src/Bakai.kt" src/pt/bakai/src/eu/kanade/tachiyomi/extension/pt/bakai/
+          sed -i 's/versionCode = 5$/versionCode = 6/' src/pt/bakai/build.gradle.kts
+          ./gradlew :src:pt:bakai:assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bakai-apk
+          path: ${{ runner.temp }}/repo/src/pt/bakai/build/outputs/apk/release/*.apk
